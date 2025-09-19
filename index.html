@@ -26,6 +26,9 @@
 
       <main>
         <div id="loader"></div>
+
+        <button id="next-round" class="hidden">Next Round</button>
+
         <div id="game-area" class="hidden">
           <div class="project-card" id="project-a" data-index="0">
             <h2 id="repo-name-a"></h2>
@@ -41,11 +44,11 @@
             <p class="stars hidden" id="stars-b"></p>
           </div>
         </div>
-
-        <button id="next-round" class="hidden">Next Round</button>
       </main>
     </div>
 
+    <!-- Marked.js for Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

@@ -153,8 +153,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function displayProject(cardElement, projectData, readmeContent) {
     cardElement.querySelector("h2").textContent = projectData.full_name;
-    cardElement.querySelector("pre").textContent =
-      readmeContent.substring(0, 400) + "...";
+    // Fix relative image URLs in markdown to point to raw.githubusercontent.com
+    let fixedReadme = readmeContent;
+    if (projectData.full_name) {
+      fixedReadme = readmeContent.replace(
+        /(!\[[^\]]*\]\()([^\)]+)(\))/g,
+        (match, p1, url, p3) => {
+          if (/^(https?:)?\/\//i.test(url) || url.startsWith("data:"))
+            return match;
+          const branch = projectData.default_branch || "HEAD";
+          const absUrl = `https://raw.githubusercontent.com/${
+            projectData.full_name
+          }/${branch}/${url.replace(/^\//, "")}`;
+          return p1 + absUrl + p3;
+        }
+      );
+    }
+    const pre = cardElement.querySelector("pre");
+    pre.className = "readme-preview";
+    if (window.marked) {
+      pre.innerHTML = marked.parse(fixedReadme, { gfm: true, breaks: true });
+    } else {
+      pre.textContent = fixedReadme;
+    }
   }
 
   function handleGuess(event) {
