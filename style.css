@@ -1,0 +1,174 @@
+:root {
+  --bg-color: #f0f2f5;
+  --card-bg: #ffffff;
+  --text-color: #333;
+  --border-color: #ddd;
+  --correct-color: #28a745;
+  --wrong-color: #dc3545;
+  --primary-blue: #0366d6;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+    Arial, sans-serif;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.container {
+  width: 100%;
+  max-width: 1000px;
+  text-align: center;
+}
+
+header {
+  margin-bottom: 30px;
+}
+
+h1 {
+  font-size: 2.5em;
+  margin-bottom: 10px;
+}
+
+#score-board {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  font-size: 1.1em;
+  font-weight: 500;
+}
+
+#game-area {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.project-card {
+  background-color: var(--card-bg);
+  border: 2px solid var(--border-color);
+  border-radius: 8px;
+  padding: 20px;
+  width: 45%;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.3s;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-card.clickable:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 12px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+}
+
+.project-card h2 {
+  margin-top: 0;
+  font-size: 1.5em;
+  color: var(--primary-blue);
+  word-break: break-all;
+}
+
+.project-card pre {
+  background-color: #f6f8fa;
+  padding: 15px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font-size: 0.9em;
+  line-height: 1.4;
+  flex-grow: 1;
+  overflow: hidden;
+  color: #586069;
+}
+
+.vs-separator {
+  display: flex;
+  align-items: center;
+  font-size: 2em;
+  font-weight: bold;
+  color: #888;
+}
+
+.stars {
+  font-size: 1.8em;
+  font-weight: bold;
+  margin-top: 20px;
+  margin-bottom: 0;
+  text-align: center;
+}
+
+/* State Classes */
+.hidden {
+  display: none !important;
+}
+
+.project-card.correct {
+  border-color: var(--correct-color);
+  box-shadow: 0 0 15px rgba(40, 167, 69, 0.4);
+}
+
+.project-card.wrong {
+  border-color: var(--wrong-color);
+  box-shadow: 0 0 15px rgba(220, 53, 69, 0.4);
+}
+
+#next-round {
+  margin-top: 30px;
+  padding: 12px 25px;
+  font-size: 1.2em;
+  border-radius: 5px;
+  border: none;
+  background-color: var(--primary-blue);
+  color: white;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+#next-round:hover {
+  background-color: #0056b3;
+}
+
+/* Loader */
+#loader {
+  border: 8px solid #f3f3f3;
+  border-radius: 50%;
+  border-top: 8px solid var(--primary-blue);
+  width: 60px;
+  height: 60px;
+  animation: spin 1s linear infinite;
+  margin: 50px auto;
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  #game-area {
+    flex-direction: column;
+    align-items: center;
+  }
+  .project-card {
+    width: 90%;
+    max-width: 500px;
+  }
+  .vs-separator {
+    margin: 15px 0;
+  }
+}
