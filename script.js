@@ -1,79 +1,116 @@
-document.addEventListener("DOMContentLoaded", () => {
-  const GITHUB_API_URL = "https://api.github.com/repos/";
-  // Add more popular repositories here!
-  const POPULAR_REPOS = [
-    "facebook/react",
-    "vuejs/vue",
-    "angular/angular",
-    "sveltejs/svelte",
-    "tensorflow/tensorflow",
-    "pytorch/pytorch",
-    "microsoft/vscode",
-    "torvalds/linux",
-    "golang/go",
-    "rust-lang/rust",
-    "kubernetes/kubernetes",
-    "docker/compose",
-    "freeCodeCamp/freeCodeCamp",
-    "d3/d3",
-    "twbs/bootstrap",
-    "prettier/prettier",
-    "nodejs/node",
-    "denoland/deno",
-    "getify/You-Dont-Know-JS",
-    "airbnb/javascript",
-  ];
+// --- RATE LIMITER ---
+const API_RATE_LIMIT_MS = 2000; // 1 call per second
+let lastApiCallTime = 0;
+const apiCallQueue = [];
 
+function rateLimitedFetch(...args) {
+  return new Promise((resolve, reject) => {
+    const doFetch = () => {
+      lastApiCallTime = Date.now();
+      fetch(...args).then(resolve, reject);
+    };
+    const now = Date.now();
+    const delay = Math.max(0, API_RATE_LIMIT_MS - (now - lastApiCallTime));
+    if (delay === 0 && apiCallQueue.length === 0) {
+      doFetch();
+    } else {
+      apiCallQueue.push(() =>
+        setTimeout(() => {
+          doFetch();
+          apiCallQueue.shift();
+          if (apiCallQueue.length > 0) apiCallQueue[0]();
+        }, delay)
+      );
+      if (apiCallQueue.length === 1) apiCallQueue[0]();
+    }
+  });
+}
+document.addEventListener("DOMContentLoaded", () => {
+  // --- CONFIGURATION ---
+  const TOP_PROJECT_COUNT = 6; // Fetch the top 20 projects. Change this number as needed.
+  const GITHUB_SEARCH_URL = `https://api.github.com/search/repositories?q=stars:>1&sort=stars&order=desc&per_page=${TOP_PROJECT_COUNT}`;
+  const GITHUB_REPO_API_URL = "https://api.github.com/repos/";
+
+  // --- STATE ---
   let repositories = [];
   let currentProjects = [];
   let score = { correct: 0, wrong: 0 };
 
-  // DOM Elements
+  // --- DOM ELEMENTS ---
+  const startScreen = document.getElementById("start-screen");
+  const startGameBtn = document.getElementById("start-game-btn");
+  const container = document.querySelector(".container");
   const loader = document.getElementById("loader");
   const gameArea = document.getElementById("game-area");
   const projectA_card = document.getElementById("project-a");
   const projectB_card = document.getElementById("project-b");
   const nextRoundButton = document.getElementById("next-round");
+  const startOverBtn = document.getElementById("start-over-btn");
   const correctScoreEl = document.getElementById("correct-score");
   const wrongScoreEl = document.getElementById("wrong-score");
   const percentageEl = document.getElementById("percentage");
 
-  async function init() {
+  // --- FUNCTIONS ---
+
+  async function startGame() {
+    // Reset UI and score for a new game
+    startScreen.classList.add("hidden");
+    container.classList.remove("hidden");
+    gameArea.classList.add("hidden");
+    loader.classList.remove("hidden");
+    score = { correct: 0, wrong: 0 };
+    updateScoreDisplay();
+
     try {
-      const promises = POPULAR_REPOS.map((repo) =>
-        fetch(GITHUB_API_URL + repo).then((res) => res.json())
-      );
-      const results = await Promise.all(promises);
-      // Filter out any failed requests or repos that don't exist
-      repositories = results.filter((repo) => repo.id);
-      if (repositories.length < 2) {
+      // SINGLE API call to get the list of top projects
+      const response = await rateLimitedFetch(GITHUB_SEARCH_URL);
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(
+          errorData.message || `HTTP error! status: ${response.status}`
+        );
+      }
+      const data = await response.json();
+      repositories = data.items;
+
+      if (!repositories || repositories.length < 2) {
         throw new Error("Not enough repositories loaded to start the game.");
       }
+
       loader.classList.add("hidden");
       gameArea.classList.remove("hidden");
       nextRound();
     } catch (error) {
-      loader.textContent = `Error loading repositories: ${error.message}. Please check your connection or the GitHub API status.`;
+      loader.textContent = `Error loading repositories: ${error.message}. The GitHub API might be rate-limiting you. Please wait a moment and try again.`;
       console.error(error);
     }
   }
 
-  async function nextRound() {
-    resetUI();
+  const MAX_README_RETRIES = 1;
+  const RETRY_DELAY_MS = 2000;
 
-    // Pick two different random projects
+  async function nextRound(retryCount = 0) {
+    resetUIForNewRound();
+
+    // Pick two different random projects from our fetched list
     let indexA = Math.floor(Math.random() * repositories.length);
     let indexB;
     do {
       indexB = Math.floor(Math.random() * repositories.length);
     } while (indexA === indexB);
 
+    // The star count is already in the project object from the search API
     currentProjects = [repositories[indexA], repositories[indexB]];
 
-    // Fetch READMEs for both projects
+    // Fetch READMEs for only the two selected projects (2 API calls)
     try {
       const readmePromises = currentProjects.map((project) =>
-        fetch(`${GITHUB_API_URL}${project.full_name}/readme`).then((res) => {
+        rateLimitedFetch(
+          `${GITHUB_REPO_API_URL}${project.full_name}/readme`
+        ).then((res) => {
+          if (res.status === 403) {
+            throw { isRateLimit: true, res };
+          }
           if (!res.ok)
             throw new Error(`README for ${project.full_name} not found`);
           return res.json();
@@ -81,22 +118,41 @@ document.addEventListener("DOMContentLoaded", () => {
       );
       const readmeResults = await Promise.all(readmePromises);
 
-      // Decode base64 README content and display
       const readmeA = atob(readmeResults[0].content);
       const readmeB = atob(readmeResults[1].content);
 
       displayProject(projectA_card, currentProjects[0], readmeA);
       displayProject(projectB_card, currentProjects[1], readmeB);
     } catch (error) {
-      console.error("Error fetching READMEs, starting new round:", error);
-      // If a README fails, just try another round
-      nextRound();
+      if (error && error.isRateLimit) {
+        // Remove spinner and show error clearly
+        loader.classList.add("hidden");
+        let errorBox = document.getElementById("fatal-error");
+        if (!errorBox) {
+          errorBox = document.createElement("div");
+          errorBox.id = "fatal-error";
+          errorBox.className = "fatal-error";
+          document.body.insertBefore(errorBox, document.body.firstChild);
+        }
+        errorBox.textContent =
+          "GitHub API rate limit exceeded (HTTP 403). Game stopped. Please try again later.";
+        errorBox.style.display = "block";
+        gameArea.classList.add("hidden");
+        return;
+      }
+      console.error("Error fetching READMEs, trying a new round:", error);
+      if (retryCount < MAX_README_RETRIES) {
+        setTimeout(() => nextRound(retryCount + 1), RETRY_DELAY_MS);
+      } else {
+        loader.textContent = `Error loading READMEs after ${MAX_README_RETRIES} attempts. Please try starting a new game or check your connection.`;
+        loader.classList.remove("hidden");
+        gameArea.classList.add("hidden");
+      }
     }
   }
 
   function displayProject(cardElement, projectData, readmeContent) {
     cardElement.querySelector("h2").textContent = projectData.full_name;
-    // Show first 400 characters of the README
     cardElement.querySelector("pre").textContent =
       readmeContent.substring(0, 400) + "...";
   }
@@ -108,11 +164,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const projectA = currentProjects[0];
     const projectB = currentProjects[1];
 
+    // The search API uses 'stargazers_count'
+    const starsA = projectA.stargazers_count;
+    const starsB = projectB.stargazers_count;
+
     const isCorrect =
-      (selectedIndex === 0 &&
-        projectA.stargazers_count > projectB.stargazers_count) ||
-      (selectedIndex === 1 &&
-        projectB.stargazers_count > projectA.stargazers_count);
+      (selectedIndex === 0 && starsA >= starsB) ||
+      (selectedIndex === 1 && starsB >= starsA);
 
     if (isCorrect) {
       score.correct++;
@@ -152,23 +210,26 @@ document.addEventListener("DOMContentLoaded", () => {
     if (total > 0) {
       const percent = ((score.correct / total) * 100).toFixed(1);
       percentageEl.textContent = `Percentage: ${percent}%`;
+    } else {
+      percentageEl.textContent = `Percentage: N/A`;
     }
   }
 
-  function resetUI() {
+  function resetUIForNewRound() {
     nextRoundButton.classList.add("hidden");
 
     [projectA_card, projectB_card].forEach((card) => {
-      card.classList.remove("correct", "wrong", "clickable");
+      card.classList.remove("correct", "wrong");
       card.querySelector(".stars").classList.add("hidden");
       card.querySelector("h2").textContent = "Loading...";
       card.querySelector("pre").textContent = "Fetching README...";
-      card.addEventListener("click", handleGuess);
+      card.addEventListener("click", handleGuess, { once: true }); // auto-remove listener
       card.classList.add("clickable");
     });
   }
 
+  // --- EVENT LISTENERS ---
+  startGameBtn.addEventListener("click", startGame);
+  startOverBtn.addEventListener("click", startGame);
   nextRoundButton.addEventListener("click", nextRound);
-
-  init();
 });

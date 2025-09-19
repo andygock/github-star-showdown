@@ -7,15 +7,21 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="container">
+    <div id="start-screen">
+      <h1>GitHub Stars Guesser</h1>
+      <p>Guess which project has more stars!</p>
+      <button id="start-game-btn">Start Game</button>
+    </div>
+
+    <div class="container hidden">
       <header>
         <h1>GitHub Stars Guesser</h1>
-        <p>Which project has more stars on GitHub?</p>
         <div id="score-board">
           <span id="correct-score">Correct: 0</span>
           <span id="wrong-score">Wrong: 0</span>
           <span id="percentage">Percentage: N/A</span>
         </div>
+        <button id="start-over-btn">Start Over</button>
       </header>
 
       <main>
