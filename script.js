@@ -27,7 +27,7 @@ function rateLimitedFetch(...args) {
 }
 document.addEventListener("DOMContentLoaded", () => {
   // --- CONFIGURATION ---
-  const TOP_PROJECT_COUNT = 6; // Fetch the top 20 projects. Change this number as needed.
+  const TOP_PROJECT_COUNT = 20; // Fetch the top 20 projects. Change this number as needed.
   const GITHUB_SEARCH_URL = `https://api.github.com/search/repositories?q=stars:>1&sort=stars&order=desc&per_page=${TOP_PROJECT_COUNT}`;
   const GITHUB_REPO_API_URL = "https://api.github.com/repos/";
 
@@ -200,7 +200,28 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("stars-a").classList.remove("hidden");
     document.getElementById("stars-b").classList.remove("hidden");
 
+    // Add visible 'View on GitHub' button to each card
+    addGithubButton(projectA_card, currentProjects[0]);
+    addGithubButton(projectB_card, currentProjects[1]);
+
     nextRoundButton.classList.remove("hidden");
+  }
+
+  function addGithubButton(card, project) {
+    removeGithubButton(card);
+    if (!project || !project.html_url) return;
+    const btn = document.createElement("a");
+    btn.href = project.html_url;
+    btn.target = "_blank";
+    btn.rel = "noopener";
+    btn.className = "github-link-btn";
+    btn.textContent = "View on GitHub";
+    card.appendChild(btn);
+  }
+
+  function removeGithubButton(card) {
+    const oldBtn = card.querySelector(".github-link-btn");
+    if (oldBtn) oldBtn.remove();
   }
 
   function updateScoreDisplay() {
@@ -217,6 +238,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function resetUIForNewRound() {
     nextRoundButton.classList.add("hidden");
+
+    // Remove GitHub buttons if present
+    removeGithubButton(projectA_card);
+    removeGithubButton(projectB_card);
 
     [projectA_card, projectB_card].forEach((card) => {
       card.classList.remove("correct", "wrong");

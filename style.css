@@ -1,3 +1,33 @@
+/* GitHub link button for project cards */
+.github-link-btn {
+  display: inline-block;
+  margin-top: 18px;
+  padding: 10px 22px;
+  background: #24292f;
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  font-size: 1em;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.2s;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.07);
+}
+.github-link-btn:hover {
+  background: #0366d6;
+  color: #fff;
+}
+/* Make project card look clickable as a link after guess */
+.visit-link {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px #0366d6;
+  border-color: #0366d6;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.visit-link:hover {
+  background: #eaf5ff;
+}
 /* Error message styling for fatal errors */
 .fatal-error {
   background: #fff3cd;
