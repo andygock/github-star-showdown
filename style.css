@@ -1,8 +1,8 @@
 /* GitHub link button for project cards */
 .github-link-btn {
   display: inline-block;
-  margin-top: 18px;
-  padding: 10px 22px;
+  margin-top: 0;
+  padding: 8px 16px;
   background: #24292f;
   color: #fff;
   border: none;
@@ -150,6 +150,20 @@ header h1 {
   text-align: left;
   display: flex;
   flex-direction: column;
+}
+
+.card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.card-top .stars {
+  margin: 0;
+  font-size: 1.2em;
+  font-weight: 700;
 }
 
 .project-card.clickable:hover {

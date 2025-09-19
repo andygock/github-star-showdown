@@ -231,13 +231,15 @@ document.addEventListener("DOMContentLoaded", () => {
   function addGithubButton(card, project) {
     removeGithubButton(card);
     if (!project || !project.html_url) return;
+    const top = card.querySelector(".card-top") || card;
     const btn = document.createElement("a");
     btn.href = project.html_url;
     btn.target = "_blank";
     btn.rel = "noopener";
     btn.className = "github-link-btn";
     btn.textContent = "View on GitHub";
-    card.appendChild(btn);
+    // put the button into the top area so it appears above the README
+    top.appendChild(btn);
   }
 
   function removeGithubButton(card) {
