@@ -16,7 +16,7 @@ const GITHUB_REPO_API_URL = "https://api.github.com/repos/";
 
 // API_RATE_LIMIT_MS: minimum milliseconds between outgoing fetches enforced by rateLimitedFetch().
 // This reduces burst requests and helps avoid hitting GitHub rate limits.
-const API_RATE_LIMIT_MS = 2000; // 1 call per second
+const API_RATE_LIMIT_MS = 250;
 
 // MAX_README_RETRIES: how many times to retry fetching a README on transient failures.
 // Used in nextRound() catch handling to decide whether to retry.
@@ -24,7 +24,7 @@ const MAX_README_RETRIES = 1;
 
 // RETRY_DELAY_MS: delay in milliseconds between README retry attempts.
 // Used together with setTimeout when scheduling a retry of nextRound().
-const RETRY_DELAY_MS = 2000;
+const RETRY_DELAY_MS = 1000;
 
 let lastApiCallTime = 0;
 const apiCallQueue = [];
