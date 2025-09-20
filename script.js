@@ -2,7 +2,7 @@
 
 // TOP_PROJECT_COUNT: how many repositories to request from GitHub's search API.
 // Used when constructing GITHUB_SEARCH_URL to set the `per_page` parameter.
-const TOP_PROJECT_COUNT = 250;
+const TOP_PROJECT_COUNT = 500;
 
 // GITHUB_SEARCH_URL: search endpoint to fetch popular repositories sorted by stars.
 // Used in startGame() via rateLimitedFetch() to load the initial repository list.
@@ -30,6 +30,28 @@ let lastApiCallTime = 0;
 const apiCallQueue = [];
 
 function rateLimitedFetch(...args) {
+  // Some hosts (raw.githubusercontent.com, user-images.githubusercontent.com, camo.githubusercontent.com)
+  // serve raw static content via a CDN and are not subject to GitHub API X-RateLimit headers.
+  // For these hosts we bypass the request queue to avoid unnecessary delays.
+  try {
+    const firstArg = args[0];
+    const urlStr = typeof firstArg === "string" ? firstArg : firstArg?.url;
+    if (urlStr) {
+      const hostname = new URL(urlStr).hostname;
+      const bypassHosts = [
+        "raw.githubusercontent.com",
+        "user-images.githubusercontent.com",
+        "camo.githubusercontent.com",
+      ];
+      if (bypassHosts.includes(hostname)) {
+        // Direct fetch without queueing/rate-limiting. Still returns the Response so callers behave the same.
+        return fetch(...args);
+      }
+    }
+  } catch (e) {
+    // If URL parsing fails, fall back to rate-limited behavior below.
+  }
+
   return new Promise((resolve, reject) => {
     const doFetch = async () => {
       try {
