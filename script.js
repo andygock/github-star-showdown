@@ -126,10 +126,70 @@ document.addEventListener("DOMContentLoaded", () => {
   const wrongScoreEl = document.getElementById("wrong-score");
   const percentageEl = document.getElementById("percentage");
 
+  // Helper to show a readable error banner instead of stuffing text into the spinner
+  function showError(message) {
+    // hide spinner and game area
+    try {
+      loader.classList.add("hidden");
+      gameArea.classList.add("hidden");
+      nextRoundButton.classList.add("hidden");
+    } catch (e) {
+      // ignore if elements not present
+    }
+    let errorBox = document.getElementById("fatal-error");
+    let msgSpan;
+    let closeBtn;
+    if (!errorBox) {
+      errorBox = document.createElement("div");
+      errorBox.id = "fatal-error";
+      errorBox.className = "fatal-error";
+
+      // message container
+      msgSpan = document.createElement("span");
+      msgSpan.id = "fatal-error-msg";
+      msgSpan.style.whiteSpace = "normal";
+      errorBox.appendChild(msgSpan);
+
+      // dismiss button
+      closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "fatal-error-close";
+      closeBtn.setAttribute("aria-label", "Dismiss error");
+      closeBtn.textContent = "✕";
+      closeBtn.addEventListener("click", function () {
+        errorBox.remove();
+      });
+      closeBtn.setAttribute("data-handler", "1");
+      errorBox.appendChild(closeBtn);
+
+      document.body.insertBefore(errorBox, document.body.firstChild);
+    } else {
+      msgSpan = document.getElementById("fatal-error-msg");
+      closeBtn = errorBox.querySelector(".fatal-error-close");
+      // reattach handler if missing
+      if (closeBtn && !closeBtn.hasAttribute("data-handler")) {
+        closeBtn.addEventListener("click", function () {
+          errorBox.remove();
+        });
+        closeBtn.setAttribute("data-handler", "1");
+      }
+    }
+
+    if (msgSpan) msgSpan.textContent = message;
+    errorBox.style.display = "block";
+  }
+
+  // Helper to hide/remove the error banner if present (used when starting/continuing the game)
+  function hideError() {
+    const errorBox = document.getElementById("fatal-error");
+    if (errorBox) errorBox.remove();
+  }
+
   // --- FUNCTIONS ---
 
   async function startGame() {
     // Reset UI and score for a new game
+    hideError();
     startScreen.classList.add("hidden");
     container.classList.remove("hidden");
     gameArea.classList.add("hidden");
@@ -159,12 +219,16 @@ document.addEventListener("DOMContentLoaded", () => {
       gameArea.classList.remove("hidden");
       nextRound();
     } catch (error) {
-      loader.textContent = `Error loading repositories: ${error.message}. The GitHub API might be rate-limiting you. Please wait a moment and try again.`;
+      showError(
+        `Error loading repositories: ${error.message}. The GitHub API might be rate-limiting you. Please wait a moment and try again.`
+      );
       console.error(error);
     }
   }
 
   async function nextRound(retryCount = 0) {
+    // clear any previous error banner when beginning a new round
+    hideError();
     resetUIForNewRound();
 
     // Pick two different random projects from the subset we haven't shown yet
@@ -216,28 +280,18 @@ document.addEventListener("DOMContentLoaded", () => {
       displayProject(projectB_card, currentProjects[1], readmeB);
     } catch (error) {
       if (error && error.isRateLimit) {
-        // Remove spinner and show error clearly
-        loader.classList.add("hidden");
-        let errorBox = document.getElementById("fatal-error");
-        if (!errorBox) {
-          errorBox = document.createElement("div");
-          errorBox.id = "fatal-error";
-          errorBox.className = "fatal-error";
-          document.body.insertBefore(errorBox, document.body.firstChild);
-        }
-        errorBox.textContent =
-          "GitHub API rate limit exceeded (HTTP 403). Game stopped. Please try again later.";
-        errorBox.style.display = "block";
-        gameArea.classList.add("hidden");
+        showError(
+          "GitHub API rate limit exceeded (HTTP 403). Game stopped. Please try again later."
+        );
         return;
       }
       console.error("Error fetching READMEs, trying a new round:", error);
       if (retryCount < MAX_README_RETRIES) {
         setTimeout(() => nextRound(retryCount + 1), RETRY_DELAY_MS);
       } else {
-        loader.textContent = `Error loading READMEs after ${MAX_README_RETRIES} attempts. Please try starting a new game or check your connection.`;
-        loader.classList.remove("hidden");
-        gameArea.classList.add("hidden");
+        showError(
+          `Error loading READMEs after ${MAX_README_RETRIES} attempts. Please try starting a new game or check your connection.`
+        );
       }
     }
   }
