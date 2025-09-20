@@ -26,6 +26,10 @@ const MAX_README_RETRIES = 1;
 // Used together with setTimeout when scheduling a retry of nextRound().
 const RETRY_DELAY_MS = 1000;
 
+// MAX_PAIR_ATTEMPTS: how many different project-pair selections to try in one nextRound
+// before surfacing an error. This helps auto-skip when READMEs are missing/truncated.
+const MAX_PAIR_ATTEMPTS = 5;
+
 let lastApiCallTime = 0;
 const apiCallQueue = [];
 
@@ -248,7 +252,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function nextRound(retryCount = 0) {
+  async function nextRound(retryCount = 0, pairAttempt = 0) {
     // clear any previous error banner when beginning a new round
     hideError();
     resetUIForNewRound();
@@ -295,7 +299,39 @@ document.addEventListener("DOMContentLoaded", () => {
           const res = await rateLimitedFetch(rawUrl);
           if (res?.status === 403) throw { isRateLimit: true, res };
           if (res?.ok) {
-            const text = await res.text();
+            // Validate the response body to avoid HTML error pages or empty responses
+            const contentType =
+              (res.headers &&
+                res.headers.get &&
+                res.headers.get("content-type")) ||
+              "";
+            let text;
+            try {
+              text = await res.text();
+            } catch (e) {
+              // reading failed; try next branch
+              console.warn(
+                `Failed to read README text for ${project.full_name} on branch ${b}:`,
+                e
+              );
+              continue;
+            }
+
+            const trimmed = (text || "").trim();
+            // Treat empty text or HTML error pages as not found
+            const looksLikeHtmlError =
+              /<title>404|404 Not Found|<html|<!doctype html/i.test(trimmed);
+            if (
+              !trimmed ||
+              (contentType.toLowerCase().includes("html") && looksLikeHtmlError)
+            ) {
+              // try next branch
+              console.warn(
+                `README for ${project.full_name} on branch ${b} appears invalid; trying next branch.`
+              );
+              continue;
+            }
+
             return { text, branch: b };
           }
         }
@@ -309,6 +345,33 @@ document.addEventListener("DOMContentLoaded", () => {
       const readmeResults = await Promise.all(
         currentProjects.map((p) => fetchRawReadmeWithBranch(p))
       );
+
+      // Basic validation: ensure we actually got readable README content for both projects
+      const MIN_README_LENGTH = 20; // arbitrary threshold to detect truncated or empty READMEs
+      for (let i = 0; i < readmeResults.length; i++) {
+        const r = readmeResults[i];
+        if (!r || !r.text || (r.text || "").trim().length < MIN_README_LENGTH) {
+          console.warn(
+            "Readme appears invalid or too short for project",
+            currentProjects[i].full_name
+          );
+          // Auto-advance to a new pair selection instead of showing a fatal error.
+          if (pairAttempt < MAX_PAIR_ATTEMPTS) {
+            // schedule another attempt to pick a different pair; keep the same retryCount
+            setTimeout(
+              () => nextRound(retryCount, pairAttempt + 1),
+              RETRY_DELAY_MS
+            );
+            return;
+          } else {
+            // too many pair attempts, surface a user-friendly error
+            showError(
+              `Unable to find valid READMEs after ${MAX_PAIR_ATTEMPTS} attempts. Please try starting a new game.`
+            );
+            return;
+          }
+        }
+      }
 
       const readmeA = readmeResults[0].text;
       const branchA = readmeResults[0].branch;
@@ -563,5 +626,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // --- EVENT LISTENERS ---
   startGameBtn.addEventListener("click", startGame);
   startOverBtn.addEventListener("click", startGame);
-  nextRoundButton.addEventListener("click", nextRound);
+  // Wrap nextRound so DOM event objects don't get passed into the retryCount parameter
+  nextRoundButton.addEventListener("click", function () {
+    nextRound();
+  });
 });
