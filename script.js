@@ -298,19 +298,55 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function displayProject(cardElement, projectData, readmeContent) {
     cardElement.querySelector("h2").textContent = projectData.full_name;
-    // Fix relative image URLs in markdown to point to raw.githubusercontent.com
+    // Fix relative image URLs to point to raw.githubusercontent.com so images load
+    // when the app is served from localhost or another origin.
     let fixedReadme = readmeContent;
     if (projectData.full_name) {
-      fixedReadme = readmeContent.replace(
+      const branch = projectData.default_branch || "HEAD";
+      const baseRaw = `https://raw.githubusercontent.com/${projectData.full_name}/${branch}/`;
+
+      // 1) Markdown image syntax: ![alt](url)
+      fixedReadme = fixedReadme.replace(
         /(!\[[^\]]*\]\()([^\)]+)(\))/g,
         (match, p1, url, p3) => {
-          if (/^(https?:)?\/\//i.test(url) || url.startsWith("data:"))
+          if (
+            /^(https?:)?\/\//i.test(url) ||
+            url.startsWith("data:") ||
+            url.startsWith("#")
+          )
             return match;
-          const branch = projectData.default_branch || "HEAD";
-          const absUrl = `https://raw.githubusercontent.com/${
-            projectData.full_name
-          }/${branch}/${url.replace(/^\//, "")}`;
-          return p1 + absUrl + p3;
+          const clean = url.replace(/^\.\//, "").replace(/^\/+/, "");
+          return p1 + baseRaw + clean + p3;
+        }
+      );
+
+      // 2) HTML <img src="..."> or <img src='...'> tags
+      fixedReadme = fixedReadme.replace(
+        /<img\s+[^>]*src=(['"])(.*?)\1([^>]*)>/gi,
+        (match, q, url, rest) => {
+          if (
+            /^(https?:)?\/\//i.test(url) ||
+            url.startsWith("data:") ||
+            url.startsWith("#")
+          )
+            return match;
+          const clean = url.replace(/^\.\//, "").replace(/^\/+/, "");
+          return match.replace(url, baseRaw + clean);
+        }
+      );
+
+      // 3) Reference-style link definitions: [id]: url
+      fixedReadme = fixedReadme.replace(
+        /(^|\n)\s*\[([^\]]+)\]:\s*(\S+)/g,
+        (match, pre, id, url) => {
+          if (
+            /^(https?:)?\/\//i.test(url) ||
+            url.startsWith("data:") ||
+            url.startsWith("#")
+          )
+            return match;
+          const clean = url.replace(/^\.\//, "").replace(/^\/+/, "");
+          return `${pre}[${id}]: ${baseRaw}${clean}`;
         }
       );
     }
