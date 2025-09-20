@@ -2,7 +2,7 @@
 
 // TOP_PROJECT_COUNT: how many repositories to request from GitHub's search API.
 // Used when constructing GITHUB_SEARCH_URL to set the `per_page` parameter.
-const TOP_PROJECT_COUNT = 50;
+const TOP_PROJECT_COUNT = 250;
 
 // GITHUB_SEARCH_URL: search endpoint to fetch popular repositories sorted by stars.
 // Used in startGame() via rateLimitedFetch() to load the initial repository list.
@@ -257,27 +257,44 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Fetch READMEs for only the two selected projects (2 API calls)
     try {
-      const readmePromises = currentProjects.map(async function (project) {
-        // Fetch the raw README from raw.githubusercontent.com using the repo's default branch
-        const branch = project?.default_branch ?? "master";
-        const rawUrl = `https://raw.githubusercontent.com/${project.full_name}/refs/heads/${branch}/README.md`;
-        const res = await rateLimitedFetch(rawUrl);
-        if (res?.status === 403) {
-          throw { isRateLimit: true, res };
+      // Try multiple branches (default_branch, main, master, HEAD)
+      async function fetchRawReadmeWithBranch(project) {
+        const tried = new Set();
+        const candidates = [
+          project?.default_branch,
+          "main",
+          "master",
+          "HEAD",
+        ].filter(Boolean);
+        for (const b of candidates) {
+          if (tried.has(b)) continue;
+          tried.add(b);
+          const rawUrl = `https://raw.githubusercontent.com/${project.full_name}/refs/heads/${b}/README.md`;
+          const res = await rateLimitedFetch(rawUrl);
+          if (res?.status === 403) throw { isRateLimit: true, res };
+          if (res?.ok) {
+            const text = await res.text();
+            return { text, branch: b };
+          }
         }
-        if (!res?.ok) {
-          throw new Error(`README for ${project.full_name} not found`);
-        }
-        // raw.githubusercontent returns plain text for the README
-        return await res.text();
-      });
-      const readmeResults = await Promise.all(readmePromises);
+        throw new Error(
+          `README for ${
+            project.full_name
+          } not found on branches: ${candidates.join(",")}`
+        );
+      }
 
-      const readmeA = readmeResults[0];
-      const readmeB = readmeResults[1];
+      const readmeResults = await Promise.all(
+        currentProjects.map((p) => fetchRawReadmeWithBranch(p))
+      );
 
-      displayProject(projectA_card, currentProjects[0], readmeA);
-      displayProject(projectB_card, currentProjects[1], readmeB);
+      const readmeA = readmeResults[0].text;
+      const branchA = readmeResults[0].branch;
+      const readmeB = readmeResults[1].text;
+      const branchB = readmeResults[1].branch;
+
+      await displayProject(projectA_card, currentProjects[0], readmeA, branchA);
+      await displayProject(projectB_card, currentProjects[1], readmeB, branchB);
     } catch (error) {
       if (error && error.isRateLimit) {
         showError(
@@ -296,13 +313,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function displayProject(cardElement, projectData, readmeContent) {
+  async function displayProject(
+    cardElement,
+    projectData,
+    readmeContent,
+    branchUsed
+  ) {
     cardElement.querySelector("h2").textContent = projectData.full_name;
-    // Fix relative image URLs to point to raw.githubusercontent.com so images load
-    // when the app is served from localhost or another origin.
+    // Fix relative image URLs to point to raw.githubusercontent.com using branchUsed
     let fixedReadme = readmeContent;
     if (projectData.full_name) {
-      const branch = projectData.default_branch || "HEAD";
+      const branch = branchUsed || projectData.default_branch || "HEAD";
       const baseRaw = `https://raw.githubusercontent.com/${projectData.full_name}/${branch}/`;
 
       // 1) Markdown image syntax: ![alt](url)
@@ -357,6 +378,66 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       pre.textContent = fixedReadme;
     }
+
+    // After rendering, attempt to detect image file extensions when ambiguous
+    (async function tryFixImageExtensions() {
+      try {
+        const imgs = pre.querySelectorAll("img");
+        const commonExts = [
+          "png",
+          "jpg",
+          "jpeg",
+          "gif",
+          "svg",
+          "webp",
+          "bmp",
+          "avif",
+        ];
+        for (const img of imgs) {
+          try {
+            const src = img.getAttribute("src") || "";
+            // only attempt when src looks like our baseRaw + path without extension
+            if (!src) continue;
+            // skip if absolute and not our repo
+            if (
+              /^(https?:)?\/\//i.test(src) &&
+              !src.includes(projectData.full_name)
+            )
+              continue;
+            if (src.startsWith("data:")) continue;
+
+            const pathname = src.split("/").pop() || "";
+            const hasExt = /\.[a-zA-Z0-9]{2,5}$/.test(pathname);
+            if (hasExt) continue; // already has extension
+
+            // build base (without trailing slash)
+            let base = src;
+            if (base.endsWith("/")) base = base.slice(0, -1);
+
+            // try common extensions sequentially (rate-limited)
+            for (const ext of commonExts) {
+              const candidate = base + "." + ext;
+              try {
+                const res = await rateLimitedFetch(candidate, {
+                  method: "HEAD",
+                });
+                if (res && res.ok) {
+                  img.src = candidate;
+                  break;
+                }
+              } catch (e) {
+                // ignore and try next
+              }
+            }
+          } catch (e) {
+            // ignore per-image errors
+            console.warn("Image extension probe failed:", e);
+          }
+        }
+      } catch (e) {
+        console.warn("Error while attempting to fix image extensions:", e);
+      }
+    })();
   }
 
   function handleGuess(event) {
