@@ -1,4 +1,4 @@
-# GitHub Game
+# GitHub Star Showdown Game
 
 A web game where you guess which open source project is more popular based on their GitHub stars and README. Built with vanilla JavaScript, HTML, and CSS.
 
