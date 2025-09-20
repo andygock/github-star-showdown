@@ -7,7 +7,52 @@ function rateLimitedFetch(...args) {
   return new Promise((resolve, reject) => {
     const doFetch = () => {
       lastApiCallTime = Date.now();
-      fetch(...args).then(resolve, reject);
+      fetch(...args).then((res) => {
+        try {
+          // Read common GitHub rate-limit headers
+          const limit = res.headers.get("x-ratelimit-limit");
+          const remaining = res.headers.get("x-ratelimit-remaining");
+          const reset = res.headers.get("x-ratelimit-reset");
+          const resource = res.headers.get("x-ratelimit-resource");
+          const used = res.headers.get("x-ratelimit-used");
+
+          // Compute human-friendly reset delta ("X from now") if reset is present
+          let resetHuman = "unknown";
+          if (reset) {
+            const resetSec = parseInt(reset, 10);
+            if (!Number.isNaN(resetSec)) {
+              const nowSec = Math.floor(Date.now() / 1000);
+              let delta = resetSec - nowSec;
+              if (delta <= 0) {
+                resetHuman = "now";
+              } else {
+                const days = Math.floor(delta / 86400);
+                delta -= days * 86400;
+                const hours = Math.floor(delta / 3600);
+                delta -= hours * 3600;
+                const minutes = Math.floor(delta / 60);
+                const seconds = delta - minutes * 60;
+                const parts = [];
+                if (days) parts.push(`${days}d`);
+                if (hours) parts.push(`${hours}h`);
+                if (minutes) parts.push(`${minutes}m`);
+                if (!days && !hours && !minutes) parts.push(`${seconds}s`);
+                resetHuman = parts.join(" ") + " from now";
+              }
+            }
+          }
+
+          // Log header debugging info as a single compact line
+          // public api without auth, rate limits approx 1 request per minute at 60m windows
+          console.log(
+            `GitHub rate-limit: limit=${limit} remaining=${remaining} reset=${reset} (${resetHuman}) resource=${resource} used=${used}`
+          );
+        } catch (e) {
+          // Don't let logging errors interfere with normal flow
+          console.error("Error reading rate-limit headers:", e);
+        }
+        resolve(res);
+      }, reject);
     };
     const now = Date.now();
     const delay = Math.max(0, API_RATE_LIMIT_MS - (now - lastApiCallTime));
