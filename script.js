@@ -1,20 +1,50 @@
+// --- CONFIGURATION ---
+
+// TOP_PROJECT_COUNT: how many repositories to request from GitHub's search API.
+// Used when constructing GITHUB_SEARCH_URL to set the `per_page` parameter.
+const TOP_PROJECT_COUNT = 50;
+
+// GITHUB_SEARCH_URL: search endpoint to fetch popular repositories sorted by stars.
+// Used in startGame() via rateLimitedFetch() to load the initial repository list.
+const GITHUB_SEARCH_URL = `https://api.github.com/search/repositories?q=stars:>1&sort=stars&order=desc&per_page=${TOP_PROJECT_COUNT}`;
+
+// GITHUB_REPO_API_URL: base URL for per-repository GitHub API calls (e.g. /repos/{owner}/{repo}).
+// Kept for API-based fallbacks or future features (not used for raw README fetches by default).
+const GITHUB_REPO_API_URL = "https://api.github.com/repos/";
+
 // --- RATE LIMITER ---
+
+// API_RATE_LIMIT_MS: minimum milliseconds between outgoing fetches enforced by rateLimitedFetch().
+// This reduces burst requests and helps avoid hitting GitHub rate limits.
 const API_RATE_LIMIT_MS = 2000; // 1 call per second
+
+// MAX_README_RETRIES: how many times to retry fetching a README on transient failures.
+// Used in nextRound() catch handling to decide whether to retry.
+const MAX_README_RETRIES = 1;
+
+// RETRY_DELAY_MS: delay in milliseconds between README retry attempts.
+// Used together with setTimeout when scheduling a retry of nextRound().
+const RETRY_DELAY_MS = 2000;
+
 let lastApiCallTime = 0;
 const apiCallQueue = [];
 
 function rateLimitedFetch(...args) {
   return new Promise((resolve, reject) => {
-    const doFetch = () => {
-      lastApiCallTime = Date.now();
-      fetch(...args).then((res) => {
+    const doFetch = async () => {
+      try {
+        lastApiCallTime = Date.now();
+        const res = await fetch(...args);
+
         try {
-          // Read common GitHub rate-limit headers
-          const limit = res.headers.get("x-ratelimit-limit");
-          const remaining = res.headers.get("x-ratelimit-remaining");
-          const reset = res.headers.get("x-ratelimit-reset");
-          const resource = res.headers.get("x-ratelimit-resource");
-          const used = res.headers.get("x-ratelimit-used");
+          // Read common GitHub rate-limit headers with safe defaults
+          const limit = res?.headers?.get("x-ratelimit-limit") ?? "unknown";
+          const remaining =
+            res?.headers?.get("x-ratelimit-remaining") ?? "unknown";
+          const reset = res?.headers?.get("x-ratelimit-reset") ?? null;
+          const resource =
+            res?.headers?.get("x-ratelimit-resource") ?? "unknown";
+          const used = res?.headers?.get("x-ratelimit-used") ?? "unknown";
 
           // Compute human-friendly reset delta ("X from now") if reset is present
           let resetHuman = "unknown";
@@ -44,15 +74,18 @@ function rateLimitedFetch(...args) {
 
           // Log header debugging info as a single compact line
           // public api without auth, rate limits approx 1 request per minute at 60m windows
-          console.log(
-            `GitHub rate-limit: limit=${limit} remaining=${remaining} reset=${reset} (${resetHuman}) resource=${resource} used=${used}`
-          );
+          // console.log(
+          //   `GitHub rate-limit: limit=${limit} remaining=${remaining} reset=${reset} (${resetHuman}) resource=${resource} used=${used}`
+          // );
         } catch (e) {
           // Don't let logging errors interfere with normal flow
           console.error("Error reading rate-limit headers:", e);
         }
+
         resolve(res);
-      }, reject);
+      } catch (err) {
+        reject(err);
+      }
     };
     const now = Date.now();
     const delay = Math.max(0, API_RATE_LIMIT_MS - (now - lastApiCallTime));
@@ -70,16 +103,14 @@ function rateLimitedFetch(...args) {
     }
   });
 }
-document.addEventListener("DOMContentLoaded", () => {
-  // --- CONFIGURATION ---
-  const TOP_PROJECT_COUNT = 20; // Fetch the top 20 projects. Change this number as needed.
-  const GITHUB_SEARCH_URL = `https://api.github.com/search/repositories?q=stars:>1&sort=stars&order=desc&per_page=${TOP_PROJECT_COUNT}`;
-  const GITHUB_REPO_API_URL = "https://api.github.com/repos/";
 
+document.addEventListener("DOMContentLoaded", () => {
   // --- STATE ---
   let repositories = [];
   let currentProjects = [];
   let score = { correct: 0, wrong: 0 };
+  // Keep track of projects already shown in this session (not persisted across refresh)
+  let usedProjects = new Set();
 
   // --- DOM ELEMENTS ---
   const startScreen = document.getElementById("start-screen");
@@ -107,6 +138,8 @@ document.addEventListener("DOMContentLoaded", () => {
     updateScoreDisplay();
 
     try {
+      // reset seen projects for this play session
+      usedProjects = new Set();
       // SINGLE API call to get the list of top projects
       const response = await rateLimitedFetch(GITHUB_SEARCH_URL);
       if (!response.ok) {
@@ -118,7 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
       repositories = data.items;
 
-      if (!repositories || repositories.length < 2) {
+      if ((repositories?.length ?? 0) < 2) {
         throw new Error("Not enough repositories loaded to start the game.");
       }
 
@@ -131,40 +164,53 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  const MAX_README_RETRIES = 1;
-  const RETRY_DELAY_MS = 2000;
-
   async function nextRound(retryCount = 0) {
     resetUIForNewRound();
 
-    // Pick two different random projects from our fetched list
-    let indexA = Math.floor(Math.random() * repositories.length);
-    let indexB;
-    do {
-      indexB = Math.floor(Math.random() * repositories.length);
-    } while (indexA === indexB);
+    // Pick two different random projects from the subset we haven't shown yet
+    const available = repositories.filter(
+      (p) => !usedProjects.has(p.full_name)
+    );
+    if ((available?.length ?? 0) < 2) {
+      // End the game when there aren't enough unseen projects left
+      loader.classList.remove("hidden");
+      loader.textContent =
+        "Game over — you've seen all available projects. Click 'Start Over' to play again.";
+      gameArea.classList.add("hidden");
+      nextRoundButton.classList.add("hidden");
+      return;
+    }
 
-    // The star count is already in the project object from the search API
-    currentProjects = [repositories[indexA], repositories[indexB]];
+    // pick two distinct random items from available
+    const idxA = Math.floor(Math.random() * available.length);
+    let idxB = Math.floor(Math.random() * available.length);
+    while (idxB === idxA) idxB = Math.floor(Math.random() * available.length);
+    currentProjects = [available[idxA], available[idxB]];
+
+    // mark them as used so they won't be shown again this session
+    usedProjects.add(currentProjects[0].full_name);
+    usedProjects.add(currentProjects[1].full_name);
 
     // Fetch READMEs for only the two selected projects (2 API calls)
     try {
-      const readmePromises = currentProjects.map((project) =>
-        rateLimitedFetch(
-          `${GITHUB_REPO_API_URL}${project.full_name}/readme`
-        ).then((res) => {
-          if (res.status === 403) {
-            throw { isRateLimit: true, res };
-          }
-          if (!res.ok)
-            throw new Error(`README for ${project.full_name} not found`);
-          return res.json();
-        })
-      );
+      const readmePromises = currentProjects.map(async function (project) {
+        // Fetch the raw README from raw.githubusercontent.com using the repo's default branch
+        const branch = project?.default_branch ?? "master";
+        const rawUrl = `https://raw.githubusercontent.com/${project.full_name}/refs/heads/${branch}/README.md`;
+        const res = await rateLimitedFetch(rawUrl);
+        if (res?.status === 403) {
+          throw { isRateLimit: true, res };
+        }
+        if (!res?.ok) {
+          throw new Error(`README for ${project.full_name} not found`);
+        }
+        // raw.githubusercontent returns plain text for the README
+        return await res.text();
+      });
       const readmeResults = await Promise.all(readmePromises);
 
-      const readmeA = atob(readmeResults[0].content);
-      const readmeB = atob(readmeResults[1].content);
+      const readmeA = readmeResults[0];
+      const readmeB = readmeResults[1];
 
       displayProject(projectA_card, currentProjects[0], readmeA);
       displayProject(projectB_card, currentProjects[1], readmeB);
